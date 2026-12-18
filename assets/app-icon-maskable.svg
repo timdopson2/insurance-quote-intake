@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="C Dopson Insurance Group">
+  <rect width="512" height="512" fill="#0b3a5f"/>
+  <path d="M256 108 L366 149 V252 C366 330 322 390 256 418 C190 390 146 330 146 252 V149 Z" fill="#b97e10"/>
+  <path d="M256 132 L344 164 V252 C344 316 308 364 256 388 C204 364 168 316 168 252 V164 Z" fill="#ffffff" fill-opacity="0.12"/>
+  <path d="M202 258 L242 298 L314 212" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
