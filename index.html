@@ -1215,6 +1215,14 @@
       .ask-status { margin: 8px 0 0; font-size: .9rem; color: var(--muted); min-height: 1.35em; }
       .ask-status.is-listening { color: #b3261e; font-weight: 700; }
       @media (prefers-color-scheme: dark) { .ask-status.is-listening { color: #f2b8b5; } }
+      /* Safari note (Dec 20, 2026): shown only on iOS when speech recognition
+         is unavailable (in-app browsers / iPhone Chrome give pages no mic).
+         Starts hidden; the script at the end of the page unhides it. */
+      .safari-note { margin: 14px 0 0; background: var(--surface-2); border: 1.5px solid var(--accent); border-radius: 14px; padding: 12px 14px; font-size: .95rem; color: var(--ink); }
+      .safari-note[hidden] { display: none; }
+      .safari-note p { margin: 0 0 8px; }
+      .safari-note-copy { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; }
+      .safari-note-msg { margin-left: 8px; font-weight: 700; color: var(--accent); font-size: .88rem; }
       #ask-status { margin: 4px 0 14px; }
       /* ---------- Talk to Christine: one big PRESS button ---------- */
       .ask-talk-btn {
@@ -1491,6 +1499,12 @@
           <audio id="ask-audio" preload="auto"></audio>
         </div>
       </section>
+
+      <div class="safari-note" id="safariNote" hidden>
+        <p>📱 On an iPhone? To talk with Christine, open this page in the <strong>Safari</strong> app &mdash; Apple only lets Safari use the microphone. Tap the share or &#8943; icon and choose &ldquo;Open in Safari.&rdquo;</p>
+        <button type="button" class="safari-note-copy" id="safariNoteCopy">Copy the address</button>
+        <span class="safari-note-msg" id="safariNoteMsg" aria-live="polite"></span>
+      </div>
 
       <section class="block" aria-labelledby="lines-title">
         <h2 class="sec-title" id="lines-title">What can we quote for you?</h2>
@@ -7873,6 +7887,53 @@
           };
           if (window.CDDictation && window.CDDictation.ensureConsent) window.CDDictation.ensureConsent(begin);
           else begin();
+        });
+      })();
+    </script>
+    <script>
+      /* Safari note (Dec 20, 2026): on iPhone/iPad, in-app browsers (Muse,
+         Facebook, etc.) and iPhone Chrome give web pages no microphone and
+         no speech recognition, so the Talk to Christine button cannot appear
+         and customers can't tell why. When exactly that situation is detected
+         — iOS AND no speech recognition — unhide the note under the Ask
+         Christine panel pointing them to Safari. Safari on iOS, Android and
+         desktop all have recognition (or aren't iOS), so they never see it. */
+      (function () {
+        var note = document.getElementById("safariNote");
+        if (!note) return;
+        var ua = navigator.userAgent || "";
+        var isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        var hasSR = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+        if (!isIOS || hasSR) return;
+        note.hidden = false;
+        var btn = document.getElementById("safariNoteCopy");
+        var msg = document.getElementById("safariNoteMsg");
+        if (!btn) return;
+        btn.addEventListener("click", function () {
+          function done() {
+            if (msg) msg.textContent = "Copied \u2014 paste it in Safari";
+            setTimeout(function () { if (msg) msg.textContent = ""; }, 3000);
+          }
+          function fallback() {
+            try {
+              var ta = document.createElement("textarea");
+              ta.value = window.location.href;
+              ta.setAttribute("readonly", "");
+              ta.style.position = "absolute";
+              ta.style.left = "-9999px";
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              document.body.removeChild(ta);
+              done();
+            } catch (e) {
+              if (msg) msg.textContent = "Copy this page's address from the address bar";
+            }
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(window.location.href).then(done, fallback);
+          } else { fallback(); }
         });
       })();
     </script>
