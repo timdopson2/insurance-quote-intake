@@ -2970,12 +2970,15 @@
           }).catch(fallback);
         }
 
-        /* ---------- Christine's soft voice ----------
-           One shared voice setting for every spoken instruction on this
-           page, tuned to sit close to Christine's recorded welcome:
-           a warm female voice where the device offers one, spoken a
-           little slower and a touch lower than the device default, so
-           guidance sounds soft and unhurried instead of brisk. */
+        /* ---------- Christine's soft voice (device fallback) ----------
+           One shared voice setting for the device speech voice, tuned
+           to sit close to Christine's recorded welcome: a warm female
+           voice where the device offers one, spoken a little slower and
+           a touch lower than the device default, so guidance sounds soft
+           and unhurried instead of brisk. Since CDBrainVoice (below)
+           arrived, this is the FALLBACK voice: spoken lines try Sarah's
+           real voice through the brain first and land here only when
+           /speak fails. */
         window.CDSoftVoice = (function () {
           var synth = ("speechSynthesis" in window) ? window.speechSynthesis : null;
           var cachedVoice = null;
@@ -3024,6 +3027,107 @@
           }
           function cancel() { if (synth) { try { synth.cancel(); } catch (e) {} } }
           return { supported: !!synth, apply: apply, speak: speak, cancel: cancel, pickVoice: pickVoice };
+        })();
+
+        /* ---------- Christine's real voice, via the brain ----------
+           The device speech voice above is only the fallback now. Spoken
+           lines that are written fresh for each visitor — Christine's
+           guided-walk questions and her live chat replies — are first
+           sent to the Insurance Universe AI brain's /speak endpoint,
+           which returns them in Sarah's natural ElevenLabs voice (the
+           same voice as her recorded clips on this page), and the page
+           plays that audio. Only when /speak fails — brain down, no
+           voice key on the server, no connection — does the caller's
+           fallback run, which is the device speech voice exactly as
+           before. One utterance at a time: a new speak() supersedes
+           whatever is still loading or playing, and cancel() silences
+           both the brain audio and any pending request. */
+        window.CDBrainVoice = (function () {
+          var BASE = "https://insurance-universe-ai-brain.onrender.com";
+          var TIMEOUT_MS = 15000;
+          var audio = null;
+          var objectUrl = null;
+          var seq = 0;
+          var controller = null;
+          var timer = null;
+          function ensureAudio() {
+            if (!audio) { try { audio = new Audio(); } catch (e) { audio = null; } }
+            return audio;
+          }
+          function stopCurrent() {
+            seq++;
+            if (timer) { clearTimeout(timer); timer = null; }
+            if (controller) { try { controller.abort(); } catch (e) {} controller = null; }
+            if (audio) {
+              audio.onended = null; audio.onerror = null; audio.onplaying = null;
+              try { audio.pause(); } catch (e) {}
+            }
+            if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} objectUrl = null; }
+          }
+          function cancel() { stopCurrent(); }
+          /* speak(text, { fallback: fn, onend: fn }) — fallback runs when
+             the brain voice cannot be produced at all; onend runs when
+             the brain audio finishes (or errors after it started). If
+             neither is given, a failure is simply silent. Returns true
+             when a request was started. */
+          function speak(text, opts) {
+            opts = opts || {};
+            var clean = String(text || "").replace(/\s+/g, " ").trim();
+            stopCurrent();
+            var my = seq;
+            var a = ensureAudio();
+            if (!clean || !a || !window.fetch) { if (opts.fallback) opts.fallback(); return false; }
+            var settled = false;
+            var played = false;
+            function doFallback() {
+              if (settled || my !== seq) return;
+              settled = true;
+              if (timer) { clearTimeout(timer); timer = null; }
+              if (opts.fallback) opts.fallback(); else if (opts.onend) opts.onend();
+            }
+            function doEnd() {
+              if (settled || my !== seq) return;
+              settled = true;
+              if (timer) { clearTimeout(timer); timer = null; }
+              if (opts.onend) opts.onend();
+            }
+            var ctrl = ("AbortController" in window) ? new AbortController() : null;
+            controller = ctrl;
+            timer = setTimeout(function () {
+              if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+              doFallback();
+            }, TIMEOUT_MS);
+            var fetchOpts = {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: clean, context: "quote" })
+            };
+            if (ctrl) fetchOpts.signal = ctrl.signal;
+            fetch(BASE + "/speak", fetchOpts).then(function (res) {
+              if (!res.ok) throw new Error("speak " + res.status);
+              return res.json();
+            }).then(function (data) {
+              if (settled || my !== seq) return;
+              if (!data || !data.audio_base64) { doFallback(); return; }
+              var url = null;
+              try {
+                var bin = atob(data.audio_base64);
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+              } catch (e) { doFallback(); return; }
+              objectUrl = url;
+              a.onplaying = function () { played = true; };
+              a.onended = doEnd;
+              a.onerror = function () { if (played) doEnd(); else doFallback(); };
+              try { a.src = url; } catch (e) { doFallback(); return; }
+              var p = null;
+              try { p = a.play(); } catch (e) {}
+              if (p && typeof p.catch === "function") p.catch(function () { if (!played) doFallback(); });
+            }).catch(function () { doFallback(); });
+            return true;
+          }
+          return { speak: speak, cancel: cancel };
         })();
 
         /* ---------- Repeatable driver rows ---------- */
@@ -6405,30 +6509,44 @@
            Christine's recorded clips cover her prepared answers, but her
            live chat replies are written fresh for each customer, so there
            is no clip for them. The "Hear Christine" button under each live
-           reply reads that reply aloud with the device's speech voice, so
-           she has a voice in the real quote conversation too, not just in
-           the prepared answers. It only ever starts from the tap. */
+           reply reads that reply aloud — in Sarah's real voice through
+           the brain's /speak endpoint when it answers, and with the
+           device's speech voice only when /speak fails — so she has a
+           voice in the real quote conversation too, not just in the
+           prepared answers. It only ever starts from the tap. */
         var synth = ("speechSynthesis" in window) ? window.speechSynthesis : null;
         var speakingBtn = null;
         function stopSpeaking() {
+          if (window.CDBrainVoice) window.CDBrainVoice.cancel();
           if (synth) { try { synth.cancel(); } catch (e) {} }
           if (speakingBtn) { speakingBtn.classList.remove("is-playing"); speakingBtn = null; }
         }
         function speakText(text, btn) {
-          if (!synth) return;
+          if (!synth && !window.CDBrainVoice) return;
           if (speakingBtn && speakingBtn === btn) { stopSpeaking(); return; }
           stopAudio();
           var clean = String(text || "").replace(/\s+/g, " ").trim();
           if (!clean) return;
-          var u;
-          try { u = new SpeechSynthesisUtterance(clean.slice(0, 900)); } catch (e) { return; }
-          u.lang = "en-US";
-          if (window.CDSoftVoice) window.CDSoftVoice.apply(u); else { u.rate = 0.9; u.pitch = 0.92; }
           speakingBtn = btn || null;
           if (btn) btn.classList.add("is-playing");
-          u.onend = function () { if (speakingBtn === btn) { if (btn) btn.classList.remove("is-playing"); speakingBtn = null; } };
-          u.onerror = u.onend;
-          try { synth.speak(u); } catch (e) { if (btn) btn.classList.remove("is-playing"); speakingBtn = null; }
+          function clearBtn() {
+            if (speakingBtn === btn) { if (btn) btn.classList.remove("is-playing"); speakingBtn = null; }
+          }
+          function synthSpeak() {
+            if (!synth) { clearBtn(); return; }
+            var u;
+            try { u = new SpeechSynthesisUtterance(clean.slice(0, 900)); } catch (e) { clearBtn(); return; }
+            u.lang = "en-US";
+            if (window.CDSoftVoice) window.CDSoftVoice.apply(u); else { u.rate = 0.9; u.pitch = 0.92; }
+            u.onend = clearBtn;
+            u.onerror = u.onend;
+            try { synth.speak(u); } catch (e) { clearBtn(); }
+          }
+          if (window.CDBrainVoice) {
+            window.CDBrainVoice.speak(clean, { fallback: synthSpeak, onend: clearBtn });
+          } else {
+            synthSpeak();
+          }
         }
         function playClip(src, btn) {
           if (!audio || !src) return;
@@ -7049,10 +7167,21 @@
 
         /* ----- Small helpers ----- */
         var guideVoiceOn = true;
-        function softCancel() { if (window.CDSoftVoice) window.CDSoftVoice.cancel(); }
+        function softCancel() {
+          if (window.CDBrainVoice) window.CDBrainVoice.cancel();
+          if (window.CDSoftVoice) window.CDSoftVoice.cancel();
+        }
         function softSpeak(text) {
-          if (!guideVoiceOn || !window.CDSoftVoice) return;
-          window.CDSoftVoice.speak(text);
+          if (!guideVoiceOn) return;
+          /* Christine's real voice first (Sarah, via the brain); the
+             device speech voice is only the fallback when /speak fails. */
+          if (window.CDBrainVoice) {
+            window.CDBrainVoice.speak(text, { fallback: function () {
+              if (guideVoiceOn && window.CDSoftVoice) window.CDSoftVoice.speak(text);
+            } });
+          } else if (window.CDSoftVoice) {
+            window.CDSoftVoice.speak(text);
+          }
         }
         function say(text) { msgEl.textContent = text; softSpeak(text); }
         function note(text) {
