@@ -1223,6 +1223,9 @@
       .safari-note p { margin: 0 0 8px; }
       .safari-note-copy { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; }
       .safari-note-msg { margin-left: 8px; font-weight: 700; color: var(--accent); font-size: .88rem; }
+      /* Build stamp (Dec 20, 2026): lets the owner see at a glance which
+         copy of the page his phone is showing (iPhone cache check). */
+      .build-stamp { margin: 10px 0 0; text-align: center; font-size: .8rem; color: var(--muted); }
       #ask-status { margin: 4px 0 14px; }
       /* ---------- Talk to Christine: one big PRESS button ---------- */
       .ask-talk-btn {
@@ -1499,6 +1502,8 @@
           <audio id="ask-audio" preload="auto"></audio>
         </div>
       </section>
+
+      <p class="build-stamp">Voice build · Dec 20, 2026</p>
 
       <div class="safari-note" id="safariNote" hidden>
         <p>📱 On an iPhone? To talk with Christine, open this page in the <strong>Safari</strong> app &mdash; Apple only lets Safari use the microphone. Tap the share or &#8943; icon and choose &ldquo;Open in Safari.&rdquo;</p>
